@@ -13,7 +13,9 @@ const jobActivityRoutes = require("./routes/jobActivityRoutes");
 const recommendationRoutes = require("./routes/recommendationRoutes");
 const connectionRoutes = require("./routes/connectionRoutes");
 const contactRoutes = require("./routes/contactRoutes");
-
+const messageRoutes = require(
+  "./routes/messageRoutes"
+);
 
 app.use(cors());
 app.use(express.json());
@@ -48,6 +50,7 @@ app.use("/api/connections", require("./routes/connectionRoutes"));
 app.use("/api/job-activity", jobActivityRoutes);
 app.use("/api/connections", connectionRoutes);
 app.use("/api/chatbot", chatbotRoutes);
+app.use("/api/messages", messageRoutes);
 // CONTACT US
 app.use(
   "/api/contact",

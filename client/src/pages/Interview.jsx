@@ -2,7 +2,16 @@ import React, { useState, useEffect, useRef } from "react";
 
 const API_BASE_URL = "http://localhost:8000";
 
+const categoryFor = (n) => n <= 3 ? "Aptitude" : n <= 8 ? "Technical" : n <= 10 ? "Coding" : "HR";
+const clean = (v) => typeof v === "string" ? v.trim() : "";
+const validQuestion = (v) => clean(v) && !/^(?:\s*\*{0,2})(?:Evaluation|Category|Question\s*\d+|Candidate Answer)\s*[:–-]/im.test(v) && (v.match(/\?/g) || []).length <= 1;
+
 export default function Interview() {
+  const [company, setCompany] = useState("");
+  const [category, setCategory] = useState("Aptitude");
+  const [answered, setAnswered] = useState(0);
+  const [blocked, setBlocked] = useState(false);
+  const busyRef = useRef(false);
   const [role, setRole] = useState("Python Developer");
   const [sessionId, setSessionId] = useState(null);
   const [isStarted, setIsStarted] = useState(false);
@@ -60,7 +69,7 @@ export default function Interview() {
 
     return () => {
       if ("speechSynthesis" in window) {
-        window.speechSynthesis.cancel();
+        window.speechSynthesis?.cancel();
       }
     };
   }, []);
@@ -82,7 +91,7 @@ export default function Interview() {
 
   const speakText = (text) => {
     if ("speechSynthesis" in window) {
-      window.speechSynthesis.cancel();
+      window.speechSynthesis?.cancel();
 
       const utterance =
         new SpeechSynthesisUtterance(text);
@@ -123,7 +132,7 @@ export default function Interview() {
       return;
     }
 
-    window.speechSynthesis.cancel();
+    window.speechSynthesis?.cancel();
 
     const instance = new SpeechRecognition();
 
@@ -175,154 +184,88 @@ export default function Interview() {
   ========================= */
 
   const handleStartInterview = async () => {
-    if (!role.trim()) {
-      alert("Please enter a target job position.");
-      return;
-    }
-
+    if (busyRef.current || !role.trim()) return;
+    busyRef.current = true;
     setLoading(true);
-
     try {
-      const res = await fetch(
-        `${API_BASE_URL}/interview/start`,
-        {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-          },
-          body: JSON.stringify({
-            role: role.trim(),
-          }),
-        }
-      );
-
+      const res = await fetch(`${API_BASE_URL}/interview/start`, {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ role: role.trim(), company: company.trim() || null })
+      });
       const data = await res.json();
-
-      if (res.ok && data.response) {
-        setSessionId(data.session_id);
-        setIsStarted(true);
-        setQuestionNumber(data.question_number);
-        setMaxQuestions(data.max_questions);
-
-        setMessages([
-          {
-            sender: "Interviewer",
-            text: data.response,
-            type: "ai",
-          },
-        ]);
-
-        speakText(data.response);
-      } else {
-        alert(
-          "Error: " +
-            (data.detail ||
-              "Failed to initialize session.")
-        );
+      if (!res.ok) throw new Error(typeof data.detail === "string" ? data.detail : "Unable to start interview");
+      const question = clean(data.question);
+      if (!data.session_id || data.question_number !== 1 || data.max_questions !== 12 || !validQuestion(question)) {
+        throw new Error("Backend must return one structured question and a 12-question session. Update the interview service and controller.");
       }
+      setSessionId(data.session_id);
+      setQuestionNumber(1);
+      setMaxQuestions(12);
+      setCategory(data.category || "Aptitude");
+      setAnswered(0);
+      setBlocked(false);
+      setIsComplete(false);
+      setReport(null);
+      setMessages([{ sender: "Interviewer", text: question, type: "question", category: data.category || "Aptitude", number: 1 }]);
+      setIsStarted(true);
+      speakText(question);
     } catch (err) {
-      console.error(err);
-
-      alert(
-        "Network error. Make sure FastAPI server is running."
-      );
+      alert(err.message || "Unable to connect to server");
     } finally {
+      busyRef.current = false;
       setLoading(false);
     }
   };
 
-  /* =========================
-     SEND ANSWER
-  ========================= */
-
   const handleSendMessage = async () => {
-    if (
-      isRecording &&
-      recognitionRef.current
-    ) {
+    const text = input.trim();
+    if (!text || busyRef.current || blocked || isComplete || !sessionId) return;
+    busyRef.current = true;
+    setLoading(true);
+    if (recognitionRef.current) {
+      recognitionRef.current.onresult = null;
       recognitionRef.current.stop();
       setIsRecording(false);
     }
-
-    const text = input.trim();
-
-    if (!text || loading) return;
-
-    window.speechSynthesis.cancel();
-
-    setMessages((prev) => [
-      ...prev,
-      {
-        sender: "You",
-        text,
-        type: "user",
-      },
-    ]);
-
-    setInput("");
-    setLoading(true);
-
+    window.speechSynthesis?.cancel();
     try {
-      const res = await fetch(
-        `${API_BASE_URL}/interview/chat`,
-        {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-          },
-          body: JSON.stringify({
-            session_id: sessionId,
-            message: text,
-          }),
-        }
-      );
-
+      const res = await fetch(`${API_BASE_URL}/interview/chat`, {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ session_id: sessionId, message: text, question_number: questionNumber })
+      });
       const data = await res.json();
-
-      if (!res.ok) {
-        alert(
-          "Error: " +
-            (data.detail ||
-              "Failed to process message.")
-        );
-
-        return;
+      if (!res.ok) throw new Error(typeof data.detail === "string" ? data.detail : "Unable to process answer");
+      const evaluation = clean(data.evaluation);
+      const question = clean(data.question);
+      if (!evaluation || data.evaluated_question_number !== questionNumber ||
+          data.answered_questions !== questionNumber ||
+          (data.is_complete ? questionNumber !== maxQuestions || !!question :
+            questionNumber >= maxQuestions || data.question_number !== questionNumber + 1 || !validQuestion(question))) {
+        throw new Error("Invalid interview turn received. Restart after fixing the backend; the session may already have advanced.");
       }
-
+      const nextCategory = data.is_complete ? "Completed" : categoryFor(data.question_number);
+      if (!data.is_complete && data.category !== nextCategory) throw new Error("Incorrect category returned by backend.");
+      setMessages(prev => [...prev,
+        { sender: "You", text, type: "user", number: questionNumber },
+        { sender: "Interviewer", text: evaluation, type: "evaluation", number: questionNumber },
+        ...(!data.is_complete ? [{ sender: "Interviewer", text: question, type: "question", number: data.question_number, category: nextCategory }] : [])
+      ]);
+      setInput("");
+      setAnswered(questionNumber);
+      setCategory(nextCategory);
       if (data.is_complete) {
-        setIsComplete(true);
         setReport(data);
-
-        speakText(
-          "The interview is complete. Here is your final performance evaluation."
-        );
-      } else if (data.response) {
-        setQuestionNumber(
-          data.question_number
-        );
-
-        setMaxQuestions(
-          data.max_questions
-        );
-
-        setMessages((prev) => [
-          ...prev,
-          {
-            sender: "Interviewer",
-            text: data.response,
-            type: "ai",
-          },
-        ]);
-
-        speakText(data.response);
+        setIsComplete(true);
+        speakText(`${evaluation} The interview is complete. Here is your final evaluation.`);
+      } else {
+        setQuestionNumber(data.question_number);
+        speakText(`${evaluation} ${question}`);
       }
     } catch (err) {
-      console.error(err);
-
-      alert(
-        "Failed to communicate with server."
-      );
+      setBlocked(true);
+      alert(`${err.message || "Request failed"}. Your answer is retained. Restart to avoid submitting it to the wrong question.`);
     } finally {
+      busyRef.current = false;
       setLoading(false);
     }
   };
@@ -332,7 +275,11 @@ export default function Interview() {
   ========================= */
 
   const handleRestart = () => {
-    window.speechSynthesis.cancel();
+    if (busyRef.current) return;
+    setBlocked(false);
+    setAnswered(0);
+    setCategory("Aptitude");
+    window.speechSynthesis?.cancel();
 
     if (recognitionRef.current) {
       recognitionRef.current.stop();
@@ -353,14 +300,19 @@ export default function Interview() {
      REPORT DATA
   ========================= */
 
-  const scores =
-    report?.structured_result?.scores || {};
+  const skills = report?.structured_result?.skill_assessment;
+  const scores = report?.structured_result?.scores || (skills ? {
+    confidence: Number(skills.confidence) * 10,
+    technical: Number(skills.technical_knowledge) * 10,
+    communication: Number(skills.communication) * 10,
+    problem_solving: Number(skills.problem_solving) * 10
+  } : {});
 
   const result =
     report?.structured_result || {};
 
   const weakTopics = Array.isArray(result.weak_topics) ? result.weak_topics : [];
-  const summary = typeof result.summary === "string" ? result.summary :
+  const summary = typeof result.final_feedback === "string" ? result.final_feedback : typeof report?.text_summary === "string" ? report.text_summary : typeof result.summary === "string" ? result.summary :
     typeof report?.summary === "string" ? report.summary :
     typeof report?.response === "string" ? report.response.replace(/```json[\s\S]*?```/gi, "").trim() : "";
 
@@ -381,12 +333,12 @@ export default function Interview() {
   };
 
   const totalScore =
-    scores.total_score || 0;
+    result.overall_score ?? scores.total_score ?? 0;
 
   const progress =
     maxQuestions > 0
       ? Math.min(
-          (questionNumber / maxQuestions) *
+          (answered / maxQuestions) *
             100,
           100
         )
@@ -804,7 +756,7 @@ export default function Interview() {
         .setup-grid {
           display: grid;
           grid-template-columns:
-            1fr 1fr auto;
+            1fr 1fr 1fr auto;
 
           gap: 13px;
 
@@ -1233,6 +1185,9 @@ export default function Interview() {
             rgba(79,70,229,.2);
         }
 
+        .turn-label { font-size: 12px; font-weight: 700; color: #a5b4fc; margin-bottom: 8px; }
+        .message.evaluation { border-color: rgba(16,185,129,.3); }
+        .message.evaluation .turn-label { color: #6ee7b7; }
         /* ================= THINKING ================= */
 
         .thinking {
@@ -1969,6 +1924,10 @@ export default function Interview() {
 
 
                 <div className="setup-grid">
+                  <div>
+                    <label className="field-label" htmlFor="company">Target Company (optional)</label>
+                    <input id="company" className="premium-input" value={company} placeholder="TCS" onChange={e => setCompany(e.target.value)} disabled={loading || blocked} />
+                  </div>
 
                   <div>
 
@@ -2044,7 +2003,7 @@ export default function Interview() {
                       onClick={
                         handleStartInterview
                       }
-                      disabled={loading}
+                      disabled={loading || blocked}
                     >
 
                       {loading
@@ -2078,7 +2037,7 @@ export default function Interview() {
                   <div className="progress-info">
 
                     <span>
-                      INTERVIEW PROGRESS
+                      INTERVIEW PROGRESS · {answered}/{maxQuestions} answered
                     </span>
 
                     <span>
@@ -2197,8 +2156,10 @@ export default function Interview() {
                             </div>
 
                             <div
-                              className={`message ${msg.type}`}
+                              className={`message ${msg.type === "user" ? "user" : "ai"} ${msg.type}`}
                             >
+                              {msg.type === "question" && <div className="turn-label">{msg.category} · Question {msg.number} of {maxQuestions}</div>}
+                              {msg.type === "evaluation" && <div className="turn-label">Evaluation · Question {msg.number}</div>}
                               {msg.text}
                             </div>
 
@@ -2233,6 +2194,7 @@ export default function Interview() {
 
                     {/* INPUT */}
 
+                    {blocked && <div className="report-card" role="alert">Interview paused because the server response could not be safely processed. <button className="restart-button" onClick={handleRestart}>Restart interview</button></div>}
                     <div className="input-area">
 
                       <textarea
@@ -2243,7 +2205,7 @@ export default function Interview() {
                             : "Type your answer or use the microphone..."
                         }
                         value={input}
-                        disabled={loading}
+                        disabled={loading || blocked}
                         onChange={(e) =>
                           setInput(e.target.value)
                         }
@@ -2273,7 +2235,7 @@ export default function Interview() {
                         onClick={
                           toggleSpeechRecognition
                         }
-                        disabled={loading}
+                        disabled={loading || blocked}
                         title={
                           isRecording
                             ? "Stop recording"
@@ -2335,7 +2297,7 @@ export default function Interview() {
                   </p>
 
                   <span className="verdict">
-                    {result.verdict ||
+                    {result.performance_level || result.verdict ||
                       "Completed"}
                   </span>
 
@@ -2478,6 +2440,14 @@ export default function Interview() {
                 </div>
 
 
+                {result.category_scores && <div className="report-grid">
+                  {Object.entries(result.category_scores).map(([name, item]) => <div className="report-card" key={name}>
+                    <h4 style={{textTransform: "capitalize"}}>{name}: {item.score}/{item.max_score}</h4>
+                    <div className="metric-track"><div className="metric-fill" style={{width: `${Math.max(0, Math.min(100, Number(item.score) / Number(item.max_score) * 100 || 0))}%`}} /></div>
+                    <p>{item.feedback}</p>
+                  </div>)}
+                </div>}
+                {messages.some(m => m.type === "evaluation") && <details className="report-card" style={{marginTop: 20}}><summary>Review all interview questions and evaluations</summary><ul className="report-list">{messages.map((m, i) => <li key={i}><strong>{m.type === "question" ? `${m.category} · Question ${m.number}` : m.type === "evaluation" ? `Evaluation ${m.number}` : `Your answer ${m.number}`}</strong><div style={{whiteSpace: "pre-wrap"}}>{m.text}</div></li>)}</ul></details>}
                 {/* STRENGTHS / IMPROVEMENTS */}
 
                 <div className="report-grid">
@@ -2516,7 +2486,7 @@ export default function Interview() {
                     <ul className="report-list">
 
                       {(
-                        result.areas_for_improvement || [
+                        result.areas_for_improvement || result.weaknesses || [
                           "Keep practicing",
                         ]
                       ).map(

@@ -42,7 +42,7 @@ class Settings(BaseSettings):
     JSEARCH_API_KEY: str
 
     JSEARCH_HOST: str = "jsearch.p.rapidapi.com"
-    MAX_QUESTIONS: int = 5
+    MAX_QUESTIONS: int = 12
 
     # =========================
     # Other

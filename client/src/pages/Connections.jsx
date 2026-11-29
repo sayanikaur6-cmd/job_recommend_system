@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
+import MessageButton from "../components/messaging/MessageButton";
 import {
   getReceivedRequests,
   getSentRequests,
@@ -481,16 +482,27 @@ const Connections = () => {
                       {user.role || user.location || user.email}
                     </small>
 
-                    <button
-                      className="btn btn-sm fw-bold px-3"
-                      style={{
-                        background: "#eef2ff",
-                        color: theme.primary,
-                        borderRadius: "999px",
-                      }}
+                    <div
+                      className="cs-connection-actions d-flex align-items-center justify-content-center flex-wrap gap-2"
+                      onClick={(e) => e.stopPropagation()}
                     >
-                      View Profile
-                    </button>
+                      <button
+                        type="button"
+                        className="btn btn-sm fw-bold px-3"
+                        style={{
+                          background: "#eef2ff",
+                          color: theme.primary,
+                          borderRadius: "999px",
+                        }}
+                        onClick={() => openProfile(user._id)}
+                      >
+                        View Profile
+                      </button>
+
+                      <MessageButton
+                        user={{ ...user, avatar: getImg(user) }}
+                      />
+                    </div>
                   </div>
                 </div>
               ))}
