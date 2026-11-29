@@ -1,6 +1,7 @@
 import { useEffect, useState, useRef } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 
+import ExpandableMessage from "../components/messaging/ExpandableMessage";
 import EditableField from "../components/EditableField";
 import Experience from "../components/profile/Experience";
 import Skills from "../components/profile/Skills";
@@ -2372,62 +2373,37 @@ const Profile = () => {
         </p>
       ) : (
         <div className="d-flex flex-column gap-2">
-          {connectedPeople.map(
-            (person) => (
-              <div
-                key={person._id}
-                className="d-flex align-items-center gap-3 p-2 rounded-4"
-                style={{
-                  background:
-                    "#f8fafc",
-                  cursor:
-                    "pointer",
-                  border:
-                    "1px solid #e2e8f0",
-                }}
-                onClick={() =>
-                  openConnectedProfile(
-                    person._id
-                  )
-                }
+          {connectedPeople.map((person) => (
+            <div
+              key={person._id}
+              className="d-flex align-items-center gap-2 p-2 rounded-4"
+              style={{ background: "#f8fafc", border: "1px solid #e2e8f0" }}
+            >
+              <button
+                type="button"
+                className="d-flex align-items-center gap-2 flex-grow-1 text-start border-0 bg-transparent p-0"
+                style={{ minWidth: 0, color: theme.textDark }}
+                onClick={() => openConnectedProfile(person._id)}
+                title={`View ${person.name || "user"}'s profile`}
               >
                 <img
-                  src={getPersonImage(
-                    person
-                  )}
+                  src={getPersonImage(person)}
                   alt=""
                   width="45"
                   height="45"
-                  className="rounded-circle"
-                  style={{
-                    objectFit:
-                      "cover",
-                  }}
+                  className="rounded-circle flex-shrink-0"
+                  style={{ objectFit: "cover" }}
                 />
-
-                <div className="flex-grow-1">
-                  <h6 className="fw-bold mb-0">
-                    {person.name}
-                  </h6>
-
-                  <small className="text-muted">
-                    {person.role ||
-                      person.location ||
-                      person.email ||
-                      "CareerSync user"}
+                <div className="flex-grow-1" style={{ minWidth: 0 }}>
+                  <h6 className="fw-bold mb-0 text-truncate">{person.name}</h6>
+                  <small className="text-muted d-block text-truncate">
+                    {person.role || person.location || person.email || "CareerSync user"}
                   </small>
                 </div>
-
-                <i
-                  className="bi bi-chevron-right"
-                  style={{
-                    color:
-                      theme.textLight,
-                  }}
-                ></i>
-              </div>
-            )
-          )}
+              </button>
+              <ExpandableMessage user={{ ...person, avatar: getPersonImage(person) }} />
+            </div>
+          ))}
         </div>
       )}
     </div>
@@ -2679,7 +2655,7 @@ const Profile = () => {
               )}
             </div>
 
-            <ConnectedPeopleCard />
+            {ConnectedPeopleCard()}
 
             {/* PERSONAL DETAILS */}
 
@@ -2843,9 +2819,8 @@ const Profile = () => {
             {/* MY FEED */}
 
             {!viewOnly &&
-              showMyFeed && (
-                <MyFeedSection />
-              )}
+              showMyFeed &&
+              MyFeedSection()}
 
             {/* PROFILE SECTIONS */}
 
